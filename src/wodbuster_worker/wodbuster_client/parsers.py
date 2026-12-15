@@ -16,7 +16,7 @@ Vocabulary anchored on the Spanish field names WodBuster exposes:
 
 - ``Data[i].Valores[j].Valor`` — the concrete class instance:
 
-  - ``Id`` — integer instance id (the executor passes this to
+  - ``Id`` — integer or opaque instance id (the executor passes this to
     ``inscribir``). ``0`` when the row is a placeholder rather than a
     bookable instance.
   - ``Nombre`` — class-type label (``"WOD"``, ``"Cross Training"``).
@@ -65,7 +65,7 @@ AttendanceState = Literal["attended", "cancelled", "no_show"]
 class ClassSlot:
     """One bookable class instance parsed from a LoadClass payload."""
 
-    id: int
+    id: int | str
     nombre: str
     hora_comienzo: str  # HH:MM (truncated from HH:MM:SS at parse time)
     tipo_estado: ClassStatus
@@ -87,7 +87,12 @@ def parse_class_instance(row: Any) -> ClassSlot | None:
     if not isinstance(row, dict):
         return None
     raw_id = row.get("Id")
-    if not isinstance(raw_id, int) or isinstance(raw_id, bool) or raw_id <= 0:
+    if isinstance(raw_id, bool):
+        return None
+    if isinstance(raw_id, int):
+        if raw_id <= 0:
+            return None
+    elif not isinstance(raw_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{111}", raw_id):
         return None
     nombre = row.get("Nombre")
     if not isinstance(nombre, str) or not nombre.strip():
@@ -198,7 +203,7 @@ def _optional_int(value: Any) -> int | None:
 class SlotEnrollment:
     """Enrollment status of the operator in a single class instance."""
 
-    found: bool  # the slot id was present in the payload
+    found: bool  # the slot was identified in the payload
     enrolled: bool  # the operator is in AtletasEntrenando
     occupied: int  # number of enrolled athletes
     capacity: int | None  # Plazas, when present
@@ -272,22 +277,44 @@ def wodbuster_avatar_url(idu: str) -> str | None:
 
 
 def read_target_enrollment(
-    payload: dict[str, Any], *, slot_id: int, operator_idu: str
+    payload: dict[str, Any],
+    *,
+    slot_id: int | str,
+    operator_idu: str,
+    class_type: str | None = None,
+    class_time: str | None = None,
 ) -> SlotEnrollment:
-    """Return whether the operator is enrolled in class instance ``slot_id``.
+    """Return enrollment for the identified class.
 
-    Walks the raw ``Data[].Valores[].Valor`` objects, matches the one
-    whose ``Id`` equals ``slot_id``, and checks that slot's
-    ``AtletasEntrenando`` for the operator's identifier. Returns a
-    ``SlotEnrollment`` with ``found=False`` when the slot is absent (for
-    example a filtered calendar view that dropped it).
+    Numeric IDs remain stable. Opaque IDs can change between responses,
+    so their class type and time must identify exactly one row.
     """
     guid = operator_idu_to_guid(operator_idu)
     raw = operator_idu.strip().lower()
+    matches: list[dict[str, Any]] = []
     for valor in _iter_raw_valores(payload):
-        if valor.get("Id") != slot_id or isinstance(valor.get("Id"), bool):
+        if isinstance(slot_id, str):
+            nombre = valor.get("Nombre")
+            hora = valor.get("HoraComienzo")
+            if (
+                not class_type
+                or not class_time
+                or not isinstance(nombre, str)
+                or nombre.strip().lower() != class_type.strip().lower()
+                or not isinstance(hora, str)
+                or hora[:5] != class_time
+            ):
+                continue
+        elif valor.get("Id") != slot_id or isinstance(valor.get("Id"), bool):
             continue
+        matches.append(valor)
+        if isinstance(slot_id, int):
+            break
+    if len(matches) == 1:
+        valor = matches[0]
         atletas = valor.get("AtletasEntrenando")
+        if isinstance(slot_id, str) and not isinstance(atletas, list):
+            return SlotEnrollment(found=False, enrolled=False, occupied=0, capacity=None)
         athletes = atletas if isinstance(atletas, list) else []
         enrolled = any(_athlete_is_operator(a, guid, raw) for a in athletes)
         return SlotEnrollment(

@@ -79,6 +79,15 @@ def test_parse_class_instance_full_row_returns_slot() -> None:
     )
 
 
+def test_parse_class_instance_accepts_opaque_id() -> None:
+    identifier = "A" * 111
+
+    slot = parse_class_instance(_valor(Id=identifier))
+
+    assert slot is not None
+    assert slot.id == identifier
+
+
 def test_parse_class_instance_truncates_hora_comienzo_to_hh_mm() -> None:
     slot = parse_class_instance(_valor(HoraComienzo="07:00:00"))
     assert slot is not None
@@ -90,7 +99,7 @@ def test_parse_class_instance_placeholder_id_is_skipped() -> None:
     assert parse_class_instance(_valor(Id=0)) is None
 
 
-@pytest.mark.parametrize("bad_id", [None, "not-an-int", -1, 0.5])
+@pytest.mark.parametrize("bad_id", [None, "not-an-int", "0", "", "A" * 110, -1, 0.5, True])
 def test_parse_class_instance_rejects_non_positive_int_id(bad_id: Any) -> None:
     assert parse_class_instance(_valor(Id=bad_id)) is None
 
@@ -324,7 +333,7 @@ _GUID = "aae990e4-fa58-4cfc-894d-e204f0e37605"
 
 
 def _enrolled_payload(
-    *, slot_id: int, athletes: list[dict[str, Any]], plazas: int | None = 12
+    *, slot_id: int | str, athletes: list[dict[str, Any]], plazas: int | None = 12
 ) -> dict[str, Any]:
     valor: dict[str, Any] = {
         "Id": slot_id,
@@ -371,6 +380,38 @@ def test_read_target_enrollment_slot_absent_returns_not_found() -> None:
     result = read_target_enrollment(payload, slot_id=99999, operator_idu=_IDU)
     assert result.found is False
     assert result.enrolled is False
+
+
+def test_read_target_enrollment_matches_unique_class_when_opaque_id_changes() -> None:
+    payload = _enrolled_payload(slot_id="B" * 111, athletes=[_me()])
+
+    result = read_target_enrollment(
+        payload,
+        slot_id="A" * 111,
+        operator_idu=_IDU,
+        class_type="Cross Training",
+        class_time="18:30",
+    )
+
+    assert result.found is True
+    assert result.enrolled is True
+
+
+def test_read_target_enrollment_rejects_ambiguous_class_match() -> None:
+    payload = _enrolled_payload(slot_id="B" * 111, athletes=[_me()])
+    payload["Data"][0]["Valores"].append(
+        {"Valor": {**payload["Data"][0]["Valores"][0]["Valor"], "Id": "C" * 111}}
+    )
+
+    result = read_target_enrollment(
+        payload,
+        slot_id="A" * 111,
+        operator_idu=_IDU,
+        class_type="Cross Training",
+        class_time="18:30",
+    )
+
+    assert result.found is False
 
 
 def test_read_target_enrollment_matches_dashless_idu_in_any_field() -> None:

@@ -18,11 +18,12 @@ Orchestrates one booking attempt for a scheduler rule:
    ``inscribir`` response and, if needed, one confirming ``LoadClass``
    read (:meth:`_resolve_enrollment`):
    - enrolled          → terminal ``granted`` (``granted_fallback_index=0``).
-   - not enrolled, full → walk to the second shot if configured.
+   - not enrolled, full with a numeric ID → walk to the second shot if configured.
+   - opaque ID without confirmed enrollment → terminal ``upstream_unavailable``.
    - ``cookie_invalid`` (auth ``Res`` or redirect) → terminal, open alert.
    - transport / non-JSON / 5xx → terminal ``upstream_unavailable``.
-   When the operator ``idu`` is unwired the legacy ``Res`` classifier
-   is used as a fallback.
+   When the operator ``idu`` is unwired, only numeric IDs use the legacy
+   ``Res`` classifier as a fallback.
 4. If a second shot is configured and the primary came back
    ``full``, repeat the find + fire cycle for the second shot with
    ``granted_fallback_index=1``. A missing second-shot slot follows
@@ -650,7 +651,12 @@ class BookingExecutor:
         # live API, so classify from whether the operator now appears in
         # the booked slot's ``AtletasEntrenando`` list.
         enrollment = self._resolve_enrollment(
-            cookie=cookie, ticks=ticks, slot_id=slot.id, first_payload=response.payload
+            cookie=cookie,
+            ticks=ticks,
+            slot_id=slot.id,
+            class_type=class_type,
+            class_time=class_time,
+            first_payload=response.payload,
         )
         if enrollment is not None and enrollment.found:
             if enrollment.enrolled:
@@ -658,10 +664,13 @@ class BookingExecutor:
                     f"{raw_payload} enrolled=confirmed "
                     f"occupied={enrollment.occupied}/{enrollment.capacity}"
                 )
-            if enrollment.is_full:
+            if enrollment.is_full and isinstance(slot.id, int):
                 return _full()
-            # Slot present, operator not enrolled, and it is not a
-            # capacity miss: the booking did not take.
+            # An opaque-ID booking may still be pending even when the
+            # confirming read does not yet show the operator.
+            return _upstream()
+
+        if isinstance(slot.id, str):
             return _upstream()
 
         # Verification unavailable (idu unwired or the confirming read
@@ -679,14 +688,16 @@ class BookingExecutor:
         *,
         cookie: str,
         ticks: int,
-        slot_id: int,
+        slot_id: int | str,
+        class_type: str,
+        class_time: str,
         first_payload: dict[str, Any],
     ) -> SlotEnrollment | None:
         """Confirm whether the operator is enrolled in ``slot_id``.
 
         Returns ``None`` when verification is impossible (no ``idu``
-        configured, or the confirming read failed), signalling the
-        caller to fall back to the ``Res`` classifier.
+        configured, or the confirming read failed). Only numeric IDs
+        fall back to the ``Res`` classifier.
 
         The ``inscribir`` response mirrors ``LoadClass`` and is checked
         first; if it does not already show the operator enrolled we
@@ -697,7 +708,11 @@ class BookingExecutor:
         if not self._operator_idu:
             return None
         first = read_target_enrollment(
-            first_payload, slot_id=slot_id, operator_idu=self._operator_idu
+            first_payload,
+            slot_id=slot_id,
+            operator_idu=self._operator_idu,
+            class_type=class_type,
+            class_time=class_time,
         )
         if first.found and first.enrolled:
             return first
@@ -708,7 +723,11 @@ class BookingExecutor:
             # response already told us (may be "not found").
             return first if first.found else None
         return read_target_enrollment(
-            loaded.payload, slot_id=slot_id, operator_idu=self._operator_idu
+            loaded.payload,
+            slot_id=slot_id,
+            operator_idu=self._operator_idu,
+            class_type=class_type,
+            class_time=class_time,
         )
 
     def _hold_for_priority(self, hold: _PriorityHold | None, *, rule_id: int) -> float:

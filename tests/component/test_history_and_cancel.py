@@ -133,7 +133,9 @@ class _FakeWodBusterClient:
         return self._borrar_response
 
 
-def _load_response_with(class_type: str, class_time: str) -> LoadClassResponse:
+def _load_response_with(
+    class_type: str, class_time: str, class_id: int | str = 45654
+) -> LoadClassResponse:
     """Build a LoadClass payload containing one matching class instance."""
     return LoadClassResponse(
         status_code=200,
@@ -145,7 +147,7 @@ def _load_response_with(class_type: str, class_time: str) -> LoadClassResponse:
                     "Valores": [
                         {
                             "Valor": {
-                                "Id": 45654,
+                                "Id": class_id,
                                 "Nombre": class_type,
                                 "HoraComienzo": f"{class_time}:00",
                                 "TipoEstado": "Borrable",
@@ -585,11 +587,13 @@ def test_history_unauthenticated_redirects_to_login(
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.parametrize("class_id", [45654, "A" * 111])
 def test_cancel_granted_booking_flips_row_and_enqueues_outbox(
     app_factory: Callable[..., FastAPI],
     seed_operator: Callable[..., tuple[int, str]],
     postgres_engine: Engine,
     monkeypatch: pytest.MonkeyPatch,
+    class_id: int | str,
 ) -> None:
     # WodBuster reports class times in the gym's local wall clock. A 21:30
     # Europe/Madrid class (CEST, +2 in July) is stored as 19:30 UTC, so the
@@ -604,7 +608,7 @@ def test_cancel_granted_booking_flips_row_and_enqueues_outbox(
     )
 
     fake_client = _FakeWodBusterClient(
-        load_response=_load_response_with("WOD", "21:30"),
+        load_response=_load_response_with("WOD", "21:30", class_id),
         borrar_response=_borrar_ok(),
     )
 
@@ -639,7 +643,7 @@ def test_cancel_granted_booking_flips_row_and_enqueues_outbox(
     # WodBuster was called with the resolved class id.
     assert len(fake_client.load_calls) == 1
     assert len(fake_client.borrar_calls) == 1
-    assert fake_client.borrar_calls[0]["class_id"] == 45654
+    assert fake_client.borrar_calls[0]["class_id"] == class_id
 
     # Row now marked cancelled with a paired outbox row.
     with factory() as session:

@@ -321,7 +321,7 @@ def test_fetch_returns_none_when_no_cookie(monkeypatch: pytest.MonkeyPatch) -> N
 # ---------------------------------------------------------------------------
 
 
-def _instance(slot_id: int, nombre: str, hora: str) -> dict[str, Any]:
+def _instance(slot_id: int | str, nombre: str, hora: str) -> dict[str, Any]:
     return {
         "Id": slot_id,
         "Nombre": nombre,
@@ -397,6 +397,18 @@ def test_fetch_for_date_returns_published_schedule_with_real_pairs(
     assert schedule.time_slots == ["07:00", "18:30"]
     # One probe for the date, not seven for the week.
     assert len(client.calls) == 1
+
+
+def test_fetch_for_date_recognizes_classes_with_opaque_ids(
+    _madrid: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = _FakeClient([_day_payload(_instance("A" * 111, "WOD", "07:00"))])
+
+    schedule, _ = _probe(monkeypatch, client)
+
+    assert schedule is not None
+    assert schedule.published is True
+    assert schedule.has("WOD", "07:00") is True
 
 
 def test_fetch_for_date_has_matches_only_a_pair_present_on_that_date(
