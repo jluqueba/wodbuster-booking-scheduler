@@ -14,7 +14,7 @@
   {% if capture_notice %}
     <p class="wb-stats__alert">
       {{ capture_notice }}
-      <a href="{{ cookie_url }}">{{ t("statistics.capture.cookie_link") }}</a>
+      {% if cookie_url %}<a href="{{ cookie_url }}">{{ t("statistics.capture.cookie_link") }}</a>{% endif %}
     </p>
   {% endif %}
   {% if not has_gym %}

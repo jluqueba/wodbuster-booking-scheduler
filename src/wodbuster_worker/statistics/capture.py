@@ -65,7 +65,12 @@ CaptureStatus = Literal[
     "budget_exhausted",
     "cookie_rejected",
     "gym_unreachable",
+    "unsupported_identifiers",
 ]
+
+
+class UnsupportedAttendanceIdentifiers(Exception):
+    """The attendance ledger cannot safely store this day's class IDs."""
 
 
 class CaptureClientProtocol(Protocol):
@@ -129,10 +134,13 @@ def fetch_day(
     """
     response = client.load_class(cookie_value, ticks_for_local_date(local_date))
     payload = response.payload
+    slots = extract_class_slots(payload)
+    if any(isinstance(slot.id, str) for slot in slots):
+        raise UnsupportedAttendanceIdentifiers("opaque class identifiers cannot be stored")
     states = read_operator_states(payload, operator_idu=operator_idu)
     capture = DayCapture(
         local_date=local_date,
-        class_count=len(extract_class_slots(payload)),
+        class_count=len(slots),
         states=tuple(states),
     )
     _log.info(
@@ -430,6 +438,15 @@ def catch_up(
             )
             stopped_early = True
             status = "cookie_rejected"
+            break
+        except UnsupportedAttendanceIdentifiers:
+            _log.warning(
+                "statistics.capture.unsupported_identifiers",
+                gym_account_id=gym_account_id,
+                local_date=local_date.isoformat(),
+            )
+            stopped_early = True
+            status = "unsupported_identifiers"
             break
         except (WodBusterProtocolError, WodBusterTransportError) as exc:
             _log.warning(
