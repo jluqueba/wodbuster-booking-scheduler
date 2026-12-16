@@ -1098,6 +1098,10 @@ EN: dict[str, str] = {
         "The gym could not be reached, so nothing new could be read. "
         "The days below are what was read before that."
     ),
+    "statistics.capture.unsupported_identifiers": (
+        "New attendance data cannot be read yet. "
+        "The days below are what was read before that."
+    ),
     "statistics.capture.cookie_link": "Renew your session",
     "statistics.no_gym": "Choose a gym from the selector above to see its statistics.",
     "statistics.still_reading": (
@@ -2247,6 +2251,10 @@ ES: dict[str, str] = {
     ),
     "statistics.capture.gym_unreachable": (
         "No se ha podido contactar con el gimnasio, así que no se ha leído nada nuevo. "
+        "Los días de abajo son lo que se leyó antes."
+    ),
+    "statistics.capture.unsupported_identifiers": (
+        "Todavía no se pueden leer los nuevos datos de asistencia. "
         "Los días de abajo son lo que se leyó antes."
     ),
     "statistics.capture.cookie_link": "Renovar la sesión",

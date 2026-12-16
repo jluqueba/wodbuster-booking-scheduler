@@ -65,7 +65,12 @@ CaptureStatus = Literal[
     "budget_exhausted",
     "cookie_rejected",
     "gym_unreachable",
+    "unsupported_identifiers",
 ]
+
+
+class UnsupportedAttendanceIdentifiers(Exception):
+    """The attendance ledger cannot safely store this day's class IDs."""
 
 
 class CaptureClientProtocol(Protocol):
@@ -129,10 +134,13 @@ def fetch_day(
     """
     response = client.load_class(cookie_value, ticks_for_local_date(local_date))
     payload = response.payload
+    if _has_unsupported_class_ids(payload):
+        raise UnsupportedAttendanceIdentifiers("unsupported class identifiers cannot be stored")
+    slots = extract_class_slots(payload)
     states = read_operator_states(payload, operator_idu=operator_idu)
     capture = DayCapture(
         local_date=local_date,
-        class_count=len(extract_class_slots(payload)),
+        class_count=len(slots),
         states=tuple(states),
     )
     _log.info(
@@ -143,6 +151,29 @@ def fetch_day(
         latency_ms=round(response.latency_ms, 1),
     )
     return capture
+
+
+def _has_unsupported_class_ids(payload: dict[str, object]) -> bool:
+    data = payload.get("Data")
+    if not isinstance(data, list):
+        return False
+    for bucket in data:
+        if not isinstance(bucket, dict):
+            continue
+        valores = bucket.get("Valores")
+        if not isinstance(valores, list):
+            continue
+        for entry in valores:
+            if not isinstance(entry, dict):
+                continue
+            valor = entry.get("Valor")
+            if not isinstance(valor, dict):
+                valor = entry
+            raw_id = valor.get("Id")
+            if isinstance(raw_id, int) and not isinstance(raw_id, bool) and raw_id >= 0:
+                continue
+            return True
+    return False
 
 
 def persist_day(
@@ -430,6 +461,15 @@ def catch_up(
             )
             stopped_early = True
             status = "cookie_rejected"
+            break
+        except UnsupportedAttendanceIdentifiers:
+            _log.warning(
+                "statistics.capture.unsupported_identifiers",
+                gym_account_id=gym_account_id,
+                local_date=local_date.isoformat(),
+            )
+            stopped_early = True
+            status = "unsupported_identifiers"
             break
         except (WodBusterProtocolError, WodBusterTransportError) as exc:
             _log.warning(

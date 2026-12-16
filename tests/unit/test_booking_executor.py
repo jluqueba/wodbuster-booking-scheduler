@@ -332,7 +332,7 @@ def _inscribir_res_none() -> BookingActionResponse:
 
 def _load_class_enrolled(
     *,
-    slot_id: int = 45654,
+    slot_id: int | str = 45654,
     hora: str = "21:30:00",
     nombre: str = "WOD",
     plazas: int = 16,
@@ -646,6 +646,74 @@ def test_res_none_but_operator_enrolled_persists_granted(
     assert "enrolled=confirmed" in call["response_payload"]
     # inscribir response had no Data, so a confirming LoadClass read fired.
     assert len(client.load_class_calls) == 2
+
+
+def test_opaque_id_booking_confirms_after_identifier_changes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    initial = _load_class_enrolled(slot_id="A" * 111, enrolled=False)
+    confirmed = _load_class_enrolled(slot_id="B" * 111, enrolled=True)
+    ex, client, _writer = _executor(
+        load_class_responses=[initial, confirmed],
+        inscribir_responses=[_inscribir_res_none()],
+        operator_idu=_OP_IDU,
+        time_series=[0.0],
+        monkeypatch=monkeypatch,
+    )
+
+    result = ex.book(rule=_rule(), target_slot=datetime(2026, 7, 15, 21, 30, tzinfo=UTC))
+
+    assert result.terminal_status == "granted"
+    assert [call["class_id"] for call in client.inscribir_calls] == ["A" * 111]
+
+
+def test_opaque_id_ambiguous_confirmation_does_not_repeat_or_claim_success(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    initial = _load_class_enrolled(slot_id="A" * 111, enrolled=False)
+    ambiguous = _load_class_enrolled(slot_id="B" * 111, enrolled=True)
+    entries = ambiguous.payload["Data"][0]["Valores"]
+    entries.append({"Valor": {**entries[0]["Valor"], "Id": "C" * 111}})
+    ex, client, _writer = _executor(
+        load_class_responses=[initial, ambiguous],
+        inscribir_responses=[_inscribir_ok()],
+        operator_idu=_OP_IDU,
+        time_series=[0.0],
+        monkeypatch=monkeypatch,
+    )
+
+    result = ex.book(
+        rule=_rule(second_shot_class_type="Halterofilia", second_shot_class_time="20:30"),
+        target_slot=datetime(2026, 7, 15, 21, 30, tzinfo=UTC),
+    )
+
+    assert result.terminal_status == "upstream_unavailable"
+    assert len(client.inscribir_calls) == 1
+
+
+@pytest.mark.parametrize("confirmation", ["missing_idu", "full", "missing_athletes"])
+def test_opaque_id_unconfirmed_booking_does_not_try_second_shot(
+    confirmation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    initial = _load_class_enrolled(slot_id="A" * 111, enrolled=False)
+    loaded = _load_class_enrolled(slot_id="B" * 111, enrolled=False, plazas=1, occupied=1)
+    if confirmation == "missing_athletes":
+        del loaded.payload["Data"][0]["Valores"][0]["Valor"]["AtletasEntrenando"]
+    ex, client, _writer = _executor(
+        load_class_responses=[initial, loaded],
+        inscribir_responses=[_inscribir_full()],
+        operator_idu=None if confirmation == "missing_idu" else _OP_IDU,
+        time_series=[0.0],
+        monkeypatch=monkeypatch,
+    )
+
+    result = ex.book(
+        rule=_rule(second_shot_class_type="Halterofilia", second_shot_class_time="20:30"),
+        target_slot=datetime(2026, 7, 15, 21, 30, tzinfo=UTC),
+    )
+
+    assert result.terminal_status == "upstream_unavailable"
+    assert len(client.inscribir_calls) == 1
 
 
 def test_inscribir_response_already_shows_enrollment_skips_confirming_read(

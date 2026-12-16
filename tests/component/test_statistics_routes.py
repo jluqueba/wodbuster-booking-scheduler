@@ -228,6 +228,29 @@ def test_page_renders_with_the_navigation_entry(
     assert 'aria-current="page"' in body
 
 
+def test_page_reports_unsupported_attendance_identifiers(
+    signed_in: tuple[TestClient, int, int, RecordingClient],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tc, _, _, client = signed_in
+    payload = _payload_for(client.idu)
+    payload["Data"][0]["Valores"][0]["Valor"]["Id"] = "A" * 111
+    monkeypatch.setattr(
+        client,
+        "load_class",
+        lambda cookie_value, ticks: LoadClassResponse(
+            status_code=200, latency_ms=1.0, payload=payload
+        ),
+    )
+
+    response = tc.get("/statistics")
+
+    assert response.status_code == 200
+    assert "New attendance data cannot be read yet." in response.text
+    alert = response.text.split('<p class="wb-stats__alert">', 1)[1].split("</p>", 1)[0]
+    assert "<a " not in alert
+
+
 def test_page_counts_a_settled_attendance(
     signed_in: tuple[TestClient, int, int, RecordingClient],
     postgres_engine: Engine,

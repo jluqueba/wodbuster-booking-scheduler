@@ -185,7 +185,7 @@ def _resolve_class_id(
     ticks: int,
     class_type: str,
     class_time: str,
-) -> int | None:
+) -> int | str | None:
     """Fetch LoadClass and pick the class instance matching the booking."""
     try:
         loaded = client.load_class(cookie, ticks)

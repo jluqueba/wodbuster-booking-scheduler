@@ -637,7 +637,9 @@ def _build_context(
         "gym_name": history.gym_name,
         "never_captured": history.data_through is None,
         "capture_notice": _capture_notice(capture_status),
-        "cookie_url": lang_url("/cookie"),
+        "cookie_url": (
+            None if capture_status == "unsupported_identifiers" else lang_url("/cookie")
+        ),
         "no_activity_ever": history.data_through is not None and history.any_record_ever == 0,
         "section": section,
     }
@@ -952,6 +954,8 @@ def _capture_notice(status: CaptureStatus) -> str | None:
         return t("statistics.capture.cookie_rejected")
     if status == "gym_unreachable":
         return t("statistics.capture.gym_unreachable")
+    if status == "unsupported_identifiers":
+        return t("statistics.capture.unsupported_identifiers")
     return None
 
 

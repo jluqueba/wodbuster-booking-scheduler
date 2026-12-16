@@ -18,6 +18,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from wodbuster_worker.statistics.capture import (
+    UnsupportedAttendanceIdentifiers,
     capture_day,
     catch_up,
     fetch_day,
@@ -92,7 +93,7 @@ def _athlete(idu: str, *, fecha_estado: str | None = "20/09/2026 22:40:00") -> d
 
 def _valor(
     *,
-    class_id: int = 47459,
+    class_id: int | str | bool | None = 47459,
     hora: str = "20:30:00",
     attending: list[dict[str, Any]] | None = None,
     removed: list[dict[str, Any]] | None = None,
@@ -349,6 +350,44 @@ def test_an_upstream_failure_records_nothing(
             operator_idu=OPERATOR_IDU,
         )
 
+    assert _rows(postgres_engine, "SELECT id FROM attendance_day") == []
+    assert _rows(postgres_engine, "SELECT id FROM attendance_record") == []
+
+
+@pytest.mark.parametrize("class_id", ["A" * 111, "A" * 110, "unexpected", True, -1, None])
+def test_unsupported_ids_do_not_persist_a_partial_day(
+    postgres_engine: Engine,
+    session_factory: sessionmaker[Session],
+    gym_account_id: int,
+    class_id: int | str | bool | None,
+) -> None:
+    client = StubClient(
+        _payload(
+            _valor(attending=[_athlete(OPERATOR_IDU)]),
+            _valor(class_id=class_id, hora="07:00:00", attending=[_athlete(OPERATOR_IDU)]),
+        )
+    )
+
+    with pytest.raises(UnsupportedAttendanceIdentifiers):
+        _capture(session_factory, gym_account_id, client)
+
+    assert _rows(postgres_engine, "SELECT id FROM attendance_day") == []
+    assert _rows(postgres_engine, "SELECT id FROM attendance_record") == []
+
+
+@pytest.mark.parametrize("class_id", ["A" * 111, "unexpected"])
+def test_catch_up_reports_unsupported_ids_without_finalizing(
+    postgres_engine: Engine,
+    gym_account_id: int,
+    class_id: str,
+) -> None:
+    client = StubClient(_payload(_valor(class_id=class_id, attending=[_athlete(OPERATOR_IDU)])))
+
+    result = _catch_up(gym_account_id, client)
+
+    assert result.status == "unsupported_identifiers"
+    assert result.captured == ()
+    assert result.stopped_early
     assert _rows(postgres_engine, "SELECT id FROM attendance_day") == []
     assert _rows(postgres_engine, "SELECT id FROM attendance_record") == []
 
