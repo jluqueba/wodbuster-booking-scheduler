@@ -287,7 +287,8 @@ def read_target_enrollment(
     """Return enrollment for the identified class.
 
     Numeric IDs remain stable. Opaque IDs can change between responses,
-    so their class type and time must identify exactly one non-placeholder row.
+    so their class type and time must identify exactly one non-placeholder row
+    that parses as a valid class.
     """
     guid = operator_idu_to_guid(operator_idu)
     raw = operator_idu.strip().lower()
@@ -316,7 +317,9 @@ def read_target_enrollment(
     if len(matches) == 1:
         valor = matches[0]
         atletas = valor.get("AtletasEntrenando")
-        if isinstance(slot_id, str) and not isinstance(atletas, list):
+        if isinstance(slot_id, str) and (
+            parse_class_instance(valor) is None or not isinstance(atletas, list)
+        ):
             return SlotEnrollment(found=False, enrolled=False, occupied=0, capacity=None)
         athletes = atletas if isinstance(atletas, list) else []
         enrolled = any(_athlete_is_operator(a, guid, raw) for a in athletes)

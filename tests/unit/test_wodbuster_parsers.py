@@ -433,6 +433,23 @@ def test_read_target_enrollment_rejects_ambiguous_class_match(other_id: str | bo
     assert result.found is False
 
 
+@pytest.mark.parametrize("invalid_id", [None, False, "invalid"])
+def test_read_target_enrollment_rejects_invalid_sole_match(invalid_id: str | bool | None) -> None:
+    payload = _enrolled_payload(slot_id="B" * 111, athletes=[_me()])
+    payload["Data"][0]["Valores"][0]["Valor"]["Id"] = invalid_id
+
+    result = read_target_enrollment(
+        payload,
+        slot_id="A" * 111,
+        operator_idu=_IDU,
+        class_type="Cross Training",
+        class_time="18:30",
+    )
+
+    assert not result.found
+    assert not result.enrolled
+
+
 def test_read_target_enrollment_matches_dashless_idu_in_any_field() -> None:
     athlete = {"Id": 94, "SomeField": _IDU}  # no Url; identifier elsewhere
     payload = _enrolled_payload(slot_id=45872, athletes=[athlete])
