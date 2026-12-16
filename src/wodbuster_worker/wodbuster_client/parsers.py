@@ -287,13 +287,16 @@ def read_target_enrollment(
     """Return enrollment for the identified class.
 
     Numeric IDs remain stable. Opaque IDs can change between responses,
-    so their class type and time must identify exactly one row.
+    so their class type and time must identify exactly one non-placeholder row.
     """
     guid = operator_idu_to_guid(operator_idu)
     raw = operator_idu.strip().lower()
     matches: list[dict[str, Any]] = []
     for valor in _iter_raw_valores(payload):
         if isinstance(slot_id, str):
+            identifier = valor.get("Id")
+            if type(identifier) is int and identifier == 0:
+                continue
             nombre = valor.get("Nombre")
             hora = valor.get("HoraComienzo")
             if (

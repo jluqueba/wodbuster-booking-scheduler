@@ -397,10 +397,29 @@ def test_read_target_enrollment_matches_unique_class_when_opaque_id_changes() ->
     assert result.enrolled is True
 
 
-def test_read_target_enrollment_rejects_ambiguous_class_match() -> None:
+def test_read_target_enrollment_ignores_same_time_placeholder() -> None:
     payload = _enrolled_payload(slot_id="B" * 111, athletes=[_me()])
     payload["Data"][0]["Valores"].append(
-        {"Valor": {**payload["Data"][0]["Valores"][0]["Valor"], "Id": "C" * 111}}
+        {"Valor": {"Id": 0, "Nombre": "Cross Training", "HoraComienzo": "18:30:00"}}
+    )
+
+    result = read_target_enrollment(
+        payload,
+        slot_id="A" * 111,
+        operator_idu=_IDU,
+        class_type="Cross Training",
+        class_time="18:30",
+    )
+
+    assert result.found is True
+    assert result.enrolled is True
+
+
+@pytest.mark.parametrize("other_id", ["C" * 111, None, False])
+def test_read_target_enrollment_rejects_ambiguous_class_match(other_id: str | bool | None) -> None:
+    payload = _enrolled_payload(slot_id="B" * 111, athletes=[_me()])
+    payload["Data"][0]["Valores"].append(
+        {"Valor": {**payload["Data"][0]["Valores"][0]["Valor"], "Id": other_id}}
     )
 
     result = read_target_enrollment(
