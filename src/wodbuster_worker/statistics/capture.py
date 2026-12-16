@@ -134,9 +134,9 @@ def fetch_day(
     """
     response = client.load_class(cookie_value, ticks_for_local_date(local_date))
     payload = response.payload
+    if _has_unsupported_class_ids(payload):
+        raise UnsupportedAttendanceIdentifiers("unsupported class identifiers cannot be stored")
     slots = extract_class_slots(payload)
-    if any(isinstance(slot.id, str) for slot in slots):
-        raise UnsupportedAttendanceIdentifiers("opaque class identifiers cannot be stored")
     states = read_operator_states(payload, operator_idu=operator_idu)
     capture = DayCapture(
         local_date=local_date,
@@ -151,6 +151,29 @@ def fetch_day(
         latency_ms=round(response.latency_ms, 1),
     )
     return capture
+
+
+def _has_unsupported_class_ids(payload: dict[str, object]) -> bool:
+    data = payload.get("Data")
+    if not isinstance(data, list):
+        return False
+    for bucket in data:
+        if not isinstance(bucket, dict):
+            continue
+        valores = bucket.get("Valores")
+        if not isinstance(valores, list):
+            continue
+        for entry in valores:
+            if not isinstance(entry, dict):
+                continue
+            valor = entry.get("Valor")
+            if not isinstance(valor, dict):
+                valor = entry
+            raw_id = valor.get("Id")
+            if isinstance(raw_id, int) and not isinstance(raw_id, bool) and raw_id >= 0:
+                continue
+            return True
+    return False
 
 
 def persist_day(
